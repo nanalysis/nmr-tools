@@ -83,9 +83,11 @@ def nanalysis_process(dic, data):
     """
     Process Nanalysis pseudo-2D data using nmrglue
     """
-    delay = None
+    # Group delay of the digital filter, in points. The LDR is commented out if
+    # the digital filter was already removed. Negative means it is not set.
+    delay = 0
     if '$GRPDLY' in dic:
-        delay = dic_value(dic, '$GRPDLY')
+        delay = max(0, dic_value(dic, '$GRPDLY'))
 
     base = '$PROCESSINGSETTINGS2DF2'
     try:
@@ -100,10 +102,8 @@ def nanalysis_process(dic, data):
         # Note: Instead of using 'one=True', the first points should be using
         #       an apodization function that is mirrored, but nmrglue does
         #       not support this.
-        if delay is None:
-            start = 1
-        else:
-            start = int(delay)
+        # Note: start is 1-based
+        start = int(round(delay)) + 1
         dic, data = nmrglue.pipe_proc.em(
             dic, data, lb=expValue, start=start, one=True
         )
@@ -114,18 +114,29 @@ def nanalysis_process(dic, data):
     except KeyError:
         # Older software
         zeroing = dic_value(dic, '$ZEROING')
-    dic, data = nmrglue.pipe_proc.zf(dic, data, zf=zeroing)
+    # The zeroing factor is the number of zeros to add, as a multiple of the
+    # number of points. (nmrglue's zf argument is the number of doublings.)
+    size = round(data.shape[-1] * (1 + zeroing))
+    dic, data = nmrglue.pipe_proc.zf(dic, data, size=size)
+
+    if delay == 0:
+        # Halve the first point to prevent a baseline offset. This can't be done
+        # if the data starts with digital filter points.
+        data[..., 0] *= 0.5
     dic, data = nmrglue.pipe_proc.ft(dic, data)
 
-    # Remove digital filter
-    p1 = dic_value(dic, '$PHC1')
-    groupDelayCorrection = 0
-    if delay is not None:
-        groupDelayCorrection -= delay * 360
-
-    dic, data = nmrglue.pipe_proc.ps(
-        dic, data, p0=-dic_value(dic, '$PHC0'), p1=-p1 + groupDelayCorrection
-    )
+    # Phase correction, including the group delay of the digital filter.
+    # Note: $PHC0 and $PHC1 are not used, since they are saved for MNova, which
+    #       interprets the phase and pivot values differently.
+    ph0, ph1 = map(float, dic['$PHASECORRECTION'][0].split(','))
+    # The pivot is relative to the center, as a fraction of the spectral width
+    pivot = dic_value(dic, '$PIVOT') if '$PIVOT' in dic else 0
+    groupDelayCorrection = delay * 360
+    p1 = ph1 - groupDelayCorrection
+    # nmrglue applies the first order correction from the first point, instead
+    # of from the center.
+    p0 = ph0 - pivot * groupDelayCorrection - p1 / 2
+    dic, data = nmrglue.pipe_proc.ps(dic, data, p0=p0, p1=p1)
     return dic, data
 
 
