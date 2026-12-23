@@ -69,8 +69,7 @@ def plot_p2d(dic, data):
     :param data: Data to plot
     """
     fig, ax = plt.subplots()
-    low, high = low_high_ppm(dic)
-    x_values = np.linspace(high, low, data.shape[-1])
+    x_values = ppm_axis(dic, data.shape[-1])
     ax.plot(x_values, data.T.real)
     ax.invert_xaxis()
     plt.show()
@@ -170,15 +169,18 @@ def nanalysis_process(dic, data):
     return dic, data
 
 
-def low_high_ppm(dic):
+def ppm_axis(dic, size):
     """
-    Get the low and high frequency domain PPM values
+    Get the PPM value of each point in the spectrum, from high to low
+    :param dic: nmrglue dictionary
+    :param size: Number of points in the spectrum
+    :return: The PPM values
     """
     sw = dic_value(dic, '$SW')
     offset = dic_value(dic, '$O1P')
-    low = offset - sw / 2
-    high = offset + sw / 2
-    return low, high
+    # The center of the spectrum is at point size // 2, and the points are
+    # sw / size apart. This means that the last point is one step before the end.
+    return offset - (np.arange(size) - size // 2) * sw / size
 
 
 def save_fd_csv(original_filename, dic, data):
@@ -188,8 +190,7 @@ def save_fd_csv(original_filename, dic, data):
     :param dic: nmrglue dictionary
     :param data: Processed data
     """
-    low, high = low_high_ppm(dic)
-    x_values = np.linspace(high, low, data.shape[-1])
+    x_values = ppm_axis(dic, data.shape[-1])
     for row in range(data.shape[0]):
         filename = Path(original_filename).with_suffix(f'.{row}.csv')
         real_data = data[row].real
