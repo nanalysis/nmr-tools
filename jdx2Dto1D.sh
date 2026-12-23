@@ -48,6 +48,15 @@ replaceline ()
   fi
 }
 
+# Print the last value of a line of data, multiplied by a factor
+lastvalue ()
+{
+  infile=$1
+  lnum=$2
+  factor=$3
+  sed -n $lnum'{p;q}' $infile | sed 's/\r//g' | awk -v f=$factor '{printf "%.6f", $NF * f}'
+}
+
 file=$1
 name=$(echo $file | sed 's/\(.*\)\..*/\1/')
 headend=$(findline $file "##DATATABLE=") 
@@ -85,6 +94,11 @@ echo -e "##UNITS=SECONDS,ARBITRARY UNITS,ARBITRARY UNITS,\r" >> $tmp2
 grep "##MIN=" $tmp1 | head -1 | sed 's/=/ /g' | sed 's/,/ /g' | sed 's/\r//g' | awk '{print "##MIN="$3","$4","$5",1\r"}' >> $tmp2
 grep "##MAX=" $tmp1 | head -1 | sed 's/=/ /g' | sed 's/,/ /g' | sed 's/\r//g' | awk '{print "##MAX="$3","$4","$5",2\r"}' >> $tmp2
 grep "##FACTOR=" $tmp1 | head -1 | sed 's/=/ /g' | sed 's/,/ /g' | sed 's/\r//g' | awk '{print "##FACTOR="$3","$4","$5",1\r"}' >> $tmp2
+#get the last time, and the real and imaginary factors
+lastx=$(grep "##LAST=" $tmp1 | head -1 | sed 's/=/ /g' | sed 's/,/ /g' | sed 's/\r//g' | awk '{print $3}')
+rfactor=$(grep "##FACTOR=" $tmp1 | head -1 | sed 's/=/ /g' | sed 's/,/ /g' | sed 's/\r//g' | awk '{print $4}')
+ifactor=$(grep "##FACTOR=" $tmp1 | head -1 | sed 's/=/ /g' | sed 's/,/ /g' | sed 's/\r//g' | awk '{print $5}')
+dataend=$(findline $file "^##END")
 l1=( $(grep -n "##DATATABLE= (T2++(R..R)), PROFILE" $file | sed 's/:/ /g' | awk '{print $1}') )
 l2=( $(grep -n "##DATATABLE= (T2++(I..I)), PROFILE" $file | sed 's/:/ /g' | awk '{print $1}') )
 n=${#l1[@]}
@@ -99,8 +113,16 @@ for (( k=0 ; k<$n; k++ )); do
   cat $tmp2 > $outname
   #touch ${newname}.jdx
 #  ln -s $outname ${newname}.jdx
-  #put first
-  sed -n $(($i-1))'p' $file >> $outname
+  #last line of imag data
+  if [ $k -lt $(($n-1)) ]; then
+    imagend=$((${l1[$(($k+1))]}-3))
+  else
+    imagend=$(($dataend-1))
+  fi
+  #put first, without the T1 value
+  sed -n $(($i-1))'p' $file | sed 's/=/ /g' | sed 's/,/ /g' | sed 's/\r//g' | awk '{print "##FIRST="$3","$4","$5",1\r"}' >> $outname
+  #put last
+  echo -e "##LAST=$lastx,$(lastvalue $file $(($j-3)) $rfactor),$(lastvalue $file $imagend $ifactor),2\r" >> $outname
   echo -e "##PAGE=N=1\r" >> $outname
   echo -e "##DATA TABLE= (X++(R..R)), XYDATA\r" >> $outname
   #put real dat

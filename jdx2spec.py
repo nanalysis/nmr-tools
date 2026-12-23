@@ -157,8 +157,8 @@ def readdx(filename):
     if last is not None:
         time = np.linspace(float(first[0]), float(last[0]), len(real))
     elif delta_x is not None:
-        # Files from jdx2Dto1D.sh do not have ##LAST, and their ##FIRST starts
-        # with the T1 value instead of the time
+        # Files from older versions of jdx2Dto1D.sh do not have ##LAST, and
+        # their ##FIRST starts with the T1 value instead of the time
         time = np.arange(len(real)) * delta_x
     else:
         raise ValueError(f'No ##LAST or ##DELTAX found in {filename}')
