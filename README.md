@@ -3,11 +3,32 @@ Tools For NMR data processing and analysis
 
 ```
 jdx2Dto1D.sh  Convert 2D JCAMP-DX into Multiple 1D JCAMP-DX
-jdx2csv.py    Convert 1D JCAMP-DX FID to CSV 
+jdx2csv.py    Convert 1D JCAMP-DX FID to CSV (see below)
 jdx2spec.py   Convert 1D JCAMP-DX FID into a processed spectrum in .csv (see below)
-jdx2xri.py    Convert JDX FID to Time, Real & Imaginary table
+jdx2xri.py    Convert 1D JCAMP-DX FID to Time, Real & Imaginary table (see below)
 plotspec.py   Plot the FID and the processed spectrum of a 1D JCAMP-DX file (see below)
 ```
+
+## jdx2csv.py and jdx2xri.py
+
+Save the FID from a 1D `.dx` file as a text file, without any processing. They only need
+Python 3, so the virtual environment is not needed.
+
+```
+python3 jdx2csv.py filename.dx
+python3 jdx2xri.py filename.dx
+```
+
+| Script       | Saves             | Columns are separated by |
+|--------------|-------------------|--------------------------|
+| `jdx2csv.py` | `filename.dx.csv` | Commas                   |
+| `jdx2xri.py` | `filename.dx.dat` | Spaces                   |
+
+The new file is saved in the same folder as the `.dx` file, replacing it if it already
+exists. It has one line per point, with no header line, and three columns: time (in
+seconds, with 12 decimals), real, and imaginary.
+
+`jdx2xri.py` uses the code in `jdx2csv.py`, so keep them in the same folder.
 
 ## jdx2spec.py
 
@@ -95,7 +116,7 @@ A window opens with two plots, one above the other:
 
 ## 2D files
 
-`jdx2spec.py` and `plotspec.py` only read 1D files. Use `jdx2Dto1D.sh` to split a 2D file
+The Python scripts above only read 1D files. Use `jdx2Dto1D.sh` to split a 2D file
 into 1D files first. For pseudo-2D files, there is also
 [nanalysis_nmrglue/pseudo2d.py](nanalysis_nmrglue/README.md).
 
