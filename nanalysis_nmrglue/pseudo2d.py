@@ -101,6 +101,21 @@ def create_dic(ldrs):
     return dic
 
 
+def apodize_mirrored(data, lb, delay):
+    """
+    Apply exponential apodization, mirrored around the group delay.
+    nmrglue does not support mirroring.
+    :param data: 2D time domain data
+    :param lb: Line broadening, as a fraction of the spectral width
+    :param delay: Group delay of the digital filter, in points
+    :return: The apodized data
+    """
+    indices = np.arange(data.shape[-1]) - int(round(delay))
+    # The digital filter points mirror the points that follow them
+    indices = np.where(indices < 0, -indices - 1, indices)
+    return data * np.exp(-np.pi * lb * indices)
+
+
 def nanalysis_process(dic, data):
     """
     Process Nanalysis pseudo-2D data using nmrglue
@@ -121,14 +136,7 @@ def nanalysis_process(dic, data):
         expEnabled = True
         expValue = dic_value(dic, '$APODIZATION')
     if expEnabled:
-        # Note: Instead of using 'one=True', the first points should be using
-        #       an apodization function that is mirrored, but nmrglue does
-        #       not support this.
-        # Note: start is 1-based
-        start = int(round(delay)) + 1
-        dic, data = nmrglue.pipe_proc.em(
-            dic, data, lb=expValue, start=start, one=True
-        )
+        data = apodize_mirrored(data, expValue / dic['FDF2SW'], delay)
 
     try:
         # 3.x software

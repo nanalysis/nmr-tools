@@ -1,5 +1,6 @@
-#!/usr/bin/python
-import sys, os
+#!/usr/bin/env python3
+import sys
+import os
 import numpy as np
 from scipy.fftpack import fft, fftshift
 import matplotlib.pyplot as plt
@@ -17,19 +18,71 @@ def genplot(x1, y1, x2=[], y2=[], x3=[], y3=[], title=''):
     return
 
 
-def phasecorr(amp, phc0, phc1):
+def apodize(amp, dt, factor, delay):
+    """
+    Apply exponential apodization, mirrored around the group delay
+    :param amp: Time domain data
+    :param dt: Time between points, in seconds
+    :param factor: Exponential apodization factor, in Hz
+    :param delay: Group delay of the digital filter, in points
+    :return: The apodized data
+    """
+    shift = int(round(delay))
+    idx = np.arange(len(amp)) - shift
+    # The digital filter points mirror the points that follow them
+    idx = np.where(idx < 0, -idx - 1, idx)
+    return amp * np.exp(-np.pi * factor * dt * idx)
+
+
+def phasecorr(amp, phc0, phc1, pivot, delay):
+    """
+    Apply phase correction, including the group delay of the digital filter
+    :param amp: Frequency domain data
+    :param phc0: Zeroth order phase correction, in degrees
+    :param phc1: First order phase correction, in degrees
+    :param pivot: Offset from the center, as a fraction of the spectral width
+    :param delay: Group delay of the digital filter, in points
+    :return: The phased data
+    """
+    n = len(amp)
     fac = 1.0j * np.pi / 180.0
-    idx = np.linspace(-0.5, 0.5, len(amp))
-    ampc = amp * np.exp(fac * (phc0 + phc1 * idx))
-    return ampc
+    idx = (np.arange(n) - n // 2) / n
+    delay_correction = 360.0 * delay
+    zeroth = phc0 - delay_correction * pivot
+    first = phc1 - delay_correction
+    return amp * np.exp(fac * (zeroth - first * idx))
 
 
 def zerofill(amp, zeroing):
     return np.append(amp, np.zeros(int(float(len(amp)) * zeroing)))
 
 
+def process(amp, dt, settings):
+    """
+    Process time domain data into a spectrum, in the same way as NMRGui
+    :param amp: Time domain data
+    :param dt: Time between points, in seconds
+    :param settings: Settings from readdx()
+    :return: The spectrum
+    """
+    delay = settings['GroupDelay']
+    amp = apodize(amp, dt, settings['ApodizationFactor'], delay)
+    amp = zerofill(amp, settings['Zeroing'])
+    if delay == 0:
+        # Halve the first point to prevent a baseline offset. This can't be done
+        # if the data starts with digital filter points.
+        amp[0] *= 0.5
+    return phasecorr(
+        fftshift(fft(amp)),
+        settings['PhC0'],
+        settings['PhC1'],
+        settings['Pivot'],
+        delay,
+    )
+
+
 def readdx(filename):
-    f = open(filename, 'r')
+    f = open(filename, encoding='utf-8', errors='replace')
     headOn = True
     isReal = True
     real = np.array([])
@@ -37,30 +90,42 @@ def readdx(filename):
     freq = 0.0
     phc0 = 0.0
     phc1 = 0.0
+    pivot = 0.0
+    delay = 0.0
     sweep_width = 0.0
     zeroing = 0.0
     apod = 0.0
     spec_center = 0.0
     for line in f:
         if headOn:
-            headtail = line.translate(None, '\n\r\t').split('=')
-            head = headtail[0].translate(None, '() -_/\\')
+            headtail = line.translate(str.maketrans('', '', '\n\r\t')).split(
+                '='
+            )
+            head = headtail[0].translate(str.maketrans('', '', '() -_/\\'))
             tail = ''
 
             if len(headtail) > 1:
                 tail = headtail[1].strip()
             if head == '##FACTOR':
-                factor = tail.translate(None, ' ()').split(',')
+                factor = tail.translate(str.maketrans('', '', ' ()')).split(',')
             if head == '##FIRST':
-                first = tail.translate(None, ' ()').split(',')
+                first = tail.translate(str.maketrans('', '', ' ()')).split(',')
             if head == '##LAST':
-                last = tail.translate(None, ' ()').split(',')
+                last = tail.translate(str.maketrans('', '', ' ()')).split(',')
             if head == '##DATATABLE':
                 headOn = False
             if head == '##.OBSERVEFREQUENCY':
-                freq = float(tail.translate(None, ' '))
+                freq = float(tail.translate(str.maketrans('', '', ' ')))
             if head == '##$PHASECORRECTION':
-                phc0, phc1 = map(float, tail.translate(None, ' ').split(','))
+                phc0, phc1 = map(
+                    float, tail.translate(str.maketrans('', '', ' ')).split(',')
+                )
+            if head == '##$PIVOT':
+                pivot = float(tail.strip())
+            if head == '##$GRPDLY':
+                # This is commented out ('##$$GRPDLY') if the digital filter was
+                # already removed. Negative means it is not set.
+                delay = max(0.0, float(tail.strip()))
             if head == '##$SPECTRALCENTER':
                 spec_center = float(tail.strip())
             if head == '##$SWEEPWIDTH':
@@ -74,14 +139,24 @@ def readdx(filename):
                 isReal = False
             else:
                 if isReal:
-                    real = np.append(real, np.array(map(float, line.split()[1:])) * float(factor[1]))
+                    real = np.append(
+                        real,
+                        np.array(line.split()[1:], dtype=float)
+                        * float(factor[1]),
+                    )
                 else:
-                    imag = np.append(imag, np.array(map(float, line.split()[1:])) * float(factor[2]))
+                    imag = np.append(
+                        imag,
+                        np.array(line.split()[1:], dtype=float)
+                        * float(factor[2]),
+                    )
     time = np.linspace(float(first[0]), float(last[0]), len(real))
     amp = real + 1.0j * imag
     settings = {}
     settings['PhC0'] = phc0
     settings['PhC1'] = phc1
+    settings['Pivot'] = pivot
+    settings['GroupDelay'] = delay
     settings['Freq'] = freq
     settings['SweepWidth'] = sweep_width
     settings['Zeroing'] = zeroing
@@ -100,7 +175,9 @@ def savecsv(outname, xfreq, freq):
         print('Error. Length of vectors does not match')
         return
     for i in range(len(xfreq)):
-        output.write('%f,%f,%f\r\n' % (xfreq[i], np.real(freq[i]), np.imag(freq[i])))
+        output.write(
+            '%f,%f,%f\r\n' % (xfreq[i], np.real(freq[i]), np.imag(freq[i]))
+        )
     output.close()
     print('File ' + outname + ' saved.')
     return
@@ -108,33 +185,25 @@ def savecsv(outname, xfreq, freq):
 
 def main():
     if len(sys.argv) < 2:
-        print "Not enough arguments"
+        print("Not enough arguments")
         return
     fname = sys.argv[1]
     if not os.path.isfile(fname):
-        print "Cannot open file ", fname
+        print("Cannot open file ", fname)
     # 1H
     time, amp, settings = readdx(fname)
     ofreq = settings['Freq']
-    phc0 = settings['PhC0']
-    phc1 = settings['PhC1']
-    #sweep_width = settings['SweepWidth']
-    zeroing = settings['Zeroing']
-    #apod = settings['ApodizationFactor']
     spec_center = settings['SpectralCenter']
     spec_center_hz = spec_center * ofreq
-    # Zero Fill
-    amp = zerofill(amp, zeroing)
-    # Apodization
-    n = len(amp)
     dt = time[1] - time[0]
+    freq = process(amp, dt, settings)
+    n = len(freq)
     sampf = 1.0 / dt
     lowfreq = indexToFreq(0, n, sampf, spec_center_hz)
     highfreq = indexToFreq(n - 1, n, sampf, spec_center_hz)
     xfreq = np.linspace(lowfreq, highfreq, n)
-    freq = phasecorr(fftshift(fft(amp)), phc0, phc1)
     outname = fname.strip()
-    outname = outname[0:outname.rfind('.')] + '.csv'
+    outname = outname[0 : outname.rfind('.')] + '.csv'
     savecsv(outname, xfreq, freq)
     return
 
