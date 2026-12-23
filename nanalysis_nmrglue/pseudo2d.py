@@ -1,4 +1,5 @@
 import argparse
+import warnings
 from pathlib import Path
 from pprint import pprint
 
@@ -9,13 +10,34 @@ import numpy as np
 import nmrglue
 
 
+# Harmless warnings from nmrglue when it reads Nanalysis 2D files
+IGNORED_WARNINGS = [
+    # Optional settings that were left empty
+    'JCAMP-DX key without value',
+    # LDRs that are commented out, if the digital filter was already removed
+    r"Bad JCAMP-DX line, can't split key and value correctly:##\$\$",
+    # nmrglue does not parse 2D data, load_2d_dx() does it instead
+    'no data found either in XYDATA or NTUPLES format',
+]
+
+
+def read_jcampdx(filename):
+    """
+    Read a .dx file using nmrglue, without the expected warnings
+    """
+    with warnings.catch_warnings():
+        for message in IGNORED_WARNINGS:
+            warnings.filterwarnings('ignore', message=message)
+        return nmrglue.jcampdx.read(filename)[0]
+
+
 def load_2d_dx(filename):
     """
     Load a .dx file
     :param filename: Filename to load
     :return: The Jcamp-DX LDRS, 2D time domain data
     """
-    ldrs = nmrglue.jcampdx.read(filename)[0]['_datatype_NDNMRFID'][0]
+    ldrs = read_jcampdx(filename)['_datatype_NDNMRFID'][0]
     datatables = ldrs['DATATABLE']
     _, _, real_factor, imag_factor = tuple(
         map(float, ldrs['FACTOR'][0].split(', '))
