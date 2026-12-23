@@ -25,3 +25,7 @@ When exporting .csv files (one per row,) the filenames are the same as the given
 but with the extension changed from `.dx` to `{row}.csv`
 
 The .csv files contain three columns: X (ppm), real, imaginary
+
+Only exponential apodization is supported, and only the F2 dimension is processed.
+A warning is printed if a file uses another type of apodization, is a 2D file instead
+of pseudo-2D, or is incomplete.
