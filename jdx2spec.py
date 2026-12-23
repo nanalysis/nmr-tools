@@ -87,6 +87,8 @@ def readdx(filename):
     isReal = True
     real = np.array([])
     imag = np.array([])
+    last = None
+    delta_x = None
     freq = 0.0
     phc0 = 0.0
     phc1 = 0.0
@@ -112,6 +114,8 @@ def readdx(filename):
                 first = tail.translate(str.maketrans('', '', ' ()')).split(',')
             if head == '##LAST':
                 last = tail.translate(str.maketrans('', '', ' ()')).split(',')
+            if head == '##DELTAX':
+                delta_x = float(tail)
             if head == '##DATATABLE':
                 headOn = False
             if head == '##.OBSERVEFREQUENCY':
@@ -150,7 +154,14 @@ def readdx(filename):
                         np.array(line.split()[1:], dtype=float)
                         * float(factor[2]),
                     )
-    time = np.linspace(float(first[0]), float(last[0]), len(real))
+    if last is not None:
+        time = np.linspace(float(first[0]), float(last[0]), len(real))
+    elif delta_x is not None:
+        # Files from jdx2Dto1D.sh do not have ##LAST, and their ##FIRST starts
+        # with the T1 value instead of the time
+        time = np.arange(len(real)) * delta_x
+    else:
+        raise ValueError(f'No ##LAST or ##DELTAX found in {filename}')
     amp = real + 1.0j * imag
     settings = {}
     settings['PhC0'] = phc0
